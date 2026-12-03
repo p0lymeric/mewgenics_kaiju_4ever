@@ -26,6 +26,7 @@ enum class AmoeboidErrorCode {
     FailedToResolveSymbol,
     FailedToHook,
     FailedToUnhook,
+    FallibleInitFailed,
 };
 
 std::string get_user_facing_error_message(AmoeboidErrorCode error_code) {
@@ -44,12 +45,17 @@ std::string get_user_facing_error_message(AmoeboidErrorCode error_code) {
         case AmoeboidErrorCode::FailedToUnhook:
             builder += std::format("A function hook failed to uninstall.\n");
             break;
+        case AmoeboidErrorCode::FallibleInitFailed:
+            builder += std::format("The mod failed to initialize.\n");
+            break;
     }
 
     builder += std::format("\nPlease check for a mod update or report an issue at:\n{}\n\n", MOD_URL);
 
     builder += std::format("Additional information:\n");
     builder += std::format("Mod: {} version {}\n", MOD_NAME, MOD_VERSION);
+    builder += std::format("Mewgenics expected version: {} or below\n", EXE_VERSION);
+    builder += std::format("Mewgenics actual version: {}\n", G.mew_versioninfo.has_value() ? *G.mew_versioninfo : "<unknown (probably lower than 1.2)>");
 
     return builder;
 }
@@ -71,6 +77,34 @@ AmoeboidErrorCode on_attach() {
 
     // Create a Win32 console window with which to print log messages. ENABLE_CONSOLE_LOGGING disables this for public release.
     ALLOC_CONSOLE();
+
+    // Locate |MEWGENICSEXEVERSIONINFO|
+    {
+        MAKE_STOPWATCH_SCOPE(sct, "version string search");
+        if(host_exec_pe_view.is_opened()) {
+            // Extract |MEWGENICSEXEVERSIONINFO| if it exists
+            std::span<const uint8_t> host_exec_pe_view_span = host_exec_pe_view.get_file_span();
+            const uint8_t *start = DATAOFF_MEWGENICSEXEVERSIONINFO.find_unique_match_or_none(
+                host_exec_pe_view_span.data(),
+                host_exec_pe_view_span.size()
+            );
+            const uint8_t *limit = host_exec_pe_view_span.data() + host_exec_pe_view_span.size();
+            if(start != nullptr) {
+                constexpr size_t LENGTH_ANCHOR = sizeof("|MEWGENICSEXEVERSIONINFO|") - 1;
+                constexpr size_t LENGTH_LIMIT = 64;
+                const uint8_t *mid = start + LENGTH_ANCHOR;
+                // Look for "|\0" in the next 64 characters
+                for(size_t i = 0; i < LENGTH_LIMIT && (mid + i + 1) < limit; i++) {
+                    if(mid[i] == '|' && mid[i + 1] == '\0') {
+                        // Copy the version portion only and not the left nor right anchors
+                        // e.g. "|MEWGENICSEXEVERSIONINFO|1.2|21663|\0" => "1.2|21663"
+                        G.mew_versioninfo = std::string(mid, mid + i);
+                        break;
+                    }
+                }
+            }
+        }
+    }
 
     // Show or hide the kaiju based on the contents of a simple text file
     // (hacky configuration system)
@@ -99,6 +133,7 @@ AmoeboidErrorCode on_attach() {
     D::info("kaiju_setting: {}", kaiju_setting_to_string(G.kaiju_setting));
     // D::info("Hook base VA: 0x{:x}", G.dll_base_va);
     // D::info("Hook mapped size: {}\n", G.dll_image_size);
+    // D::info("Mewgenics version: {}\n", G.mew_versioninfo.has_value() ? *G.mew_versioninfo : "<unknown (probably < 1.2)>");
     // D::info("Executable base VA: 0x{:x}", host_exec_base_va);
     // D::info("Executable mapped size: {}\n", host_exec_image_size);
 
@@ -112,6 +147,13 @@ AmoeboidErrorCode on_attach() {
         // Resolve function hook targets
         if(!SFunctionHookRegistry::resolve_hooks(host_exec_base_va, host_exec_pe_view, 0)) {
             return AmoeboidErrorCode::FailedToResolveSymbol;
+        }
+    }
+
+    // Perform fallible init
+    {
+        if(!kaiju4ever_fallible_init()) {
+            return AmoeboidErrorCode::FallibleInitFailed;
         }
     }
 

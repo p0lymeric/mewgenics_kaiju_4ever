@@ -15,7 +15,7 @@ struct PrivateState {
 
 static PrivateState P;
 
-[[maybe_unused]] static void *&verify_glaiel__GlobalProgressionData__kaiju_name();
+static void *&verify_glaiel__GlobalProgressionData__kaiju_name();
 MAKE_SDPORTAL(VERIFY_glaiel__GlobalProgressionData__kaiju_name, void *, verify_glaiel__GlobalProgressionData__kaiju_name);
 
 [[maybe_unused]] static void *&verify_glaiel__MewDirector__properties();
@@ -24,6 +24,20 @@ MAKE_SDPORTAL(VERIFY_glaiel__MewDirector__properties, void *, verify_glaiel__Mew
 MAKE_SDPORTAL(DATAOFF_glaiel__MewDirector__p_singleton,
     uint8_t *, get_p_mewdirector_singleton
 )
+
+bool kaiju4ever_fallible_init() {
+    // Kaiju's name "48 8B 1D ?? ?? ?? ??  48 8B 93 A8 05 00 00  48 81 C2 !! !! 00 00" (*(p_MewDirector + 0x5a8) + 0x!!!)
+    uint8_t *verify_glaiel__GlobalProgressionData__kaiju_name_base = reinterpret_cast<uint8_t *>(&verify_glaiel__GlobalProgressionData__kaiju_name());
+    uint32_t verify_glaiel__GlobalProgressionData__kaiju_name_displacement = *reinterpret_cast<uint32_t *>((verify_glaiel__GlobalProgressionData__kaiju_name_base + 17));
+    if(
+        verify_glaiel__GlobalProgressionData__kaiju_name_displacement == GLOBALPROGRESSIONDATA_KAIJU_NAME_OFFSET_V1_0 ||
+        verify_glaiel__GlobalProgressionData__kaiju_name_displacement == GLOBALPROGRESSIONDATA_KAIJU_NAME_OFFSET_V1_2
+    ) {
+        G.globalprogressiondata_kaiju_name_offset = verify_glaiel__GlobalProgressionData__kaiju_name_displacement;
+        return true;
+    }
+    return false;
+}
 
 MAKE_SHOOK(0, ADDRESS_maybe_get_sql_properties_int64,
     int64_t, __cdecl, maybe_get_sql_properties_int64,
@@ -66,7 +80,7 @@ MAKE_SHOOK(0, ADDRESS_glaiel__BackgroundKaiju__unlocked_update,
         // Safety note: p_globalprogressiondata's offset was verified by scanning for VERIFY_glaiel__GlobalProgressionData__kaiju_name
         // so we can be confident that we are modifying the memory we expect.
         uint8_t *p_globalprogressiondata = *reinterpret_cast<uint8_t **>(p_mewdirector + MEWDIRECTOR_GLOBALPROGRESSIONDATA_OFFSET);
-        MsvcReleaseModeXString *kaiju_name = reinterpret_cast<MsvcReleaseModeXString *>(p_globalprogressiondata + GLOBALPROGRESSIONDATA_KAIJU_NAME_OFFSET);
+        MsvcReleaseModeXString *kaiju_name = reinterpret_cast<MsvcReleaseModeXString *>(p_globalprogressiondata + G.globalprogressiondata_kaiju_name_offset);
         // D::debug("kaiju {}", kaiju_name->as_native_string_view());
         std::string kaiju_name_clone = kaiju_name->copy_to_native_string();
 
